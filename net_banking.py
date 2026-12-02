@@ -86,7 +86,7 @@ def authenticate_user(email, password):
     return c.fetchone()
 
 # --- UI CONFIGURATION ---
-st.set_page_config(page_title="PyBank NetBanking", page_icon="🏦", layout="centered")
+st.set_page_config(page_title="Shubham Bank NetBanking", page_icon="🏦", layout="centered")
 
 if "user" not in st.session_state:
     st.session_state.user = None
@@ -178,7 +178,7 @@ if st.session_state.user:
 
 # --- LOGIN & NEW USER REGISTRATION VIEW ---
 else:
-    st.title("🏦 PyBank NetBanking Portal")
+    st.title("🏦 Shubham Bank NetBanking Portal")
     auth_mode = st.radio("Select Action", ["Login", "Open New Account"], horizontal=True)
 
     if auth_mode == "Login":
