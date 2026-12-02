@@ -1,223 +1,213 @@
 import streamlit as st
-import sqlite3
-import hashlib
-import random
+import pandas as pd
 from datetime import datetime
+import random
 
-# --- DATABASE SETUP ---
-def init_db():
-    conn = sqlite3.connect("netbanking.db", check_same_thread=False)
-    c = conn.cursor()
-    # Users Table
-    c.execute('''
-        CREATE TABLE IF NOT EXISTS users (
-            account_no TEXT PRIMARY KEY,
-            full_name TEXT NOT NULL,
-            email TEXT UNIQUE NOT NULL,
-            phone TEXT NOT NULL,
-            account_type TEXT NOT NULL,
-            password_hash TEXT NOT NULL,
-            balance REAL NOT NULL
-        )
-    ''')
-    # Transactions Table
-    c.execute('''
-        CREATE TABLE IF NOT EXISTS transactions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            account_no TEXT NOT NULL,
-            type TEXT NOT NULL,
-            amount REAL NOT NULL,
-            description TEXT,
-            timestamp TEXT NOT NULL
-        )
-    ''')
-    conn.commit()
-    return conn
+# --- PAGE CONFIGURATION ---
+st.set_page_config(page_title="NetBank Portal", page_icon="🏦", layout="centered")
 
-conn = init_db()
+# --- INITIALIZE SESSION STATE (IN-MEMORY DATABASE) ---
+if 'users' not in st.session_state:
+    # Pre-populated demo account
+    st.session_state.users = {
+        "demo": {
+            "password": "123",
+            "name": "Rahul Sharma",
+            "account_no": "1002003001",
+            "balance": 25000.00,
+            "transactions": [
+                {"Date": "2026-12-01 10:30:00", "Type": "Credit", "Description": "Initial Deposit", "Amount": 25000.00, "Balance": 25000.00}
+            ]
+        }
+    }
+
+if 'logged_in' not in st.session_state:
+    st.session_state.logged_in = False
+if 'current_user' not in st.session_state:
+    st.session_state.current_user = None
 
 # --- HELPER FUNCTIONS ---
-def hash_password(password):
-    return hashlib.sha256(password.encode()).hexdigest()
+def record_transaction(username, tx_type, description, amount):
+    user = st.session_state.users[username]
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    user["transactions"].append({
+        "Date": now,
+        "Type": tx_type,
+        "Description": description,
+        "Amount": amount,
+        "Balance": user["balance"]
+    })
 
-def generate_account_number():
+def generate_account_no():
     while True:
-        acc_no = "NB" + str(random.randint(10000000, 99999999))
-        c = conn.cursor()
-        c.execute("SELECT account_no FROM users WHERE account_no = ?", (acc_no,))
-        if not c.fetchone():
-            return acc_no
+        acc = str(random.randint(1000000000, 9999999999))
+        if not any(u["account_no"] == acc for u in st.session_state.users.values()):
+            return acc
 
-def log_transaction(account_no, tx_type, amount, description):
-    c = conn.cursor()
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    c.execute(
-        "INSERT INTO transactions (account_no, type, amount, description, timestamp) VALUES (?, ?, ?, ?, ?)",
-        (account_no, tx_type, amount, description, timestamp)
-    )
-    conn.commit()
+# --- VIEWS ---
+def auth_screen():
+    st.title("🏦 Welcome to NetBank")
+    tab1, tab2 = st.tabs(["Login", "Create New Account"])
 
-# --- NEW USER REGISTRATION MODEL ---
-def register_user(full_name, email, phone, account_type, password, initial_deposit):
-    c = conn.cursor()
-    c.execute("SELECT email FROM users WHERE email = ?", (email,))
-    if c.fetchone():
-        return False, "An account with this email already exists."
-
-    acc_no = generate_account_number()
-    pw_hash = hash_password(password)
-
-    c.execute(
-        "INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (acc_no, full_name, email, phone, account_type, pw_hash, initial_deposit)
-    )
-    conn.commit()
-
-    if initial_deposit > 0:
-        log_transaction(acc_no, "CREDIT", initial_deposit, "Initial Account Opening Deposit")
-
-    return True, acc_no
-
-# --- AUTHENTICATION ---
-def authenticate_user(email, password):
-    c = conn.cursor()
-    pw_hash = hash_password(password)
-    c.execute("SELECT * FROM users WHERE email = ? AND password_hash = ?", (email, pw_hash))
-    return c.fetchone()
-
-# --- UI CONFIGURATION ---
-st.set_page_config(page_title="Shubham Bank NetBanking", page_icon="🏦", layout="centered")
-
-if "user" not in st.session_state:
-    st.session_state.user = None
-
-# --- LOGGED-IN DASHBOARD ---
-if st.session_state.user:
-    # Refresh user data from DB
-    c = conn.cursor()
-    c.execute("SELECT * FROM users WHERE account_no = ?", (st.session_state.user[0],))
-    user = c.fetchone()
-    st.session_state.user = user
-
-    acc_no, full_name, email, phone, acc_type, _, balance = user
-
-    st.sidebar.title(f"Welcome, {full_name.split()[0]}")
-    st.sidebar.write(f"**Account No:** `{acc_no}`")
-    st.sidebar.write(f"**Type:** {acc_type}")
-    if st.sidebar.button("Logout", use_container_width=True):
-        st.session_state.user = None
-        st.rerun()
-
-    st.title("🏦 NetBanking Dashboard")
-    st.metric(label="Available Balance", value=f"₹ {balance:,.2f}")
-
-    tab1, tab2, tab3 = st.tabs(["💸 Transfer Funds", "➕ Deposit Money", "📜 Statement"])
-
-    # Tab 1: Transfer
+    # LOGIN TAB
     with tab1:
-        with st.form("transfer_form"):
-            recipient_acc = st.text_input("Recipient Account Number ")
-            amount = st.number_input("Amount (₹)", min_value=1.0, step=100.0)
-            remarks = st.text_input("Remarks (Optional)", value="Fund Transfer")
-            submit_tx = st.form_submit_button("Send Money")
-
-            if submit_tx:
-                if recipient_acc == acc_no:
-                    st.error("You cannot transfer money to your own account.")
-                elif amount > balance:
-                    st.error("Insufficient balance.")
-                else:
-                    c.execute("SELECT full_name, balance FROM users WHERE account_no = ?", (recipient_acc,))
-                    recipient = c.fetchone()
-                    if not recipient:
-                        st.error("Recipient account number not found.")
-                    else:
-                        # Deduct from sender & add to receiver
-                        c.execute("UPDATE users SET balance = balance - ? WHERE account_no = ?", (amount, acc_no))
-                        c.execute("UPDATE users SET balance = balance + ? WHERE account_no = ?", (amount, recipient_acc))
-                        conn.commit()
-
-                        log_transaction(acc_no, "DEBIT", amount, f"Transfer to {recipient[0]} ({recipient_acc}) - {remarks}")
-                        log_transaction(recipient_acc, "CREDIT", amount, f"Received from {full_name} ({acc_no}) - {remarks}")
-                        st.success(f"Successfully transferred ₹ {amount:,.2f} to {recipient[0]}!")
-                        st.rerun()
-
-    # Tab 2: Deposit
-    with tab2:
-        with st.form("deposit_form"):
-            dep_amount = st.number_input("Deposit Amount (₹)", min_value=10.0, step=500.0)
-            submit_dep = st.form_submit_button("Deposit")
-            if submit_dep:
-                c.execute("UPDATE users SET balance = balance + ? WHERE account_no = ?", (dep_amount, acc_no))
-                conn.commit()
-                log_transaction(acc_no, "CREDIT", dep_amount, "Self Cash/Online Deposit")
-                st.success(f"Deposited ₹ {dep_amount:,.2f} into your account.")
-                st.rerun()
-
-    # Tab 3: Transaction History
-    with tab3:
-        c.execute(
-            "SELECT timestamp, type, amount, description FROM transactions WHERE account_no = ? ORDER BY id DESC",
-            (acc_no,)
-        )
-        rows = c.fetchall()
-        if rows:
-            st.dataframe(
-                rows,
-                column_config={
-                    "0": "Date & Time",
-                    "1": "Type",
-                    "2": st.column_config.NumberColumn("Amount (₹)", format="₹ %.2f"),
-                    "3": "Description",
-                },
-                use_container_width=True,
-                hide_index=True
-            )
-        else:
-            st.info("No transactions recorded yet.")
-
-# --- LOGIN & NEW USER REGISTRATION VIEW ---
-else:
-    st.title("🏦 Shubham Bank NetBanking Portal")
-    auth_mode = st.radio("Select Action", ["Login", "Open New Account"], horizontal=True)
-
-    if auth_mode == "Login":
+        st.subheader("Login to Your Account")
+        st.caption("Demo Account -> Username: `demo` | Password: `123`")
         with st.form("login_form"):
-            email = st.text_input("Registered Email")
+            username = st.text_input("Username")
             password = st.text_input("Password", type="password")
-            login_btn = st.form_submit_button("Login", use_container_width=True)
+            submitted = st.form_submit_button("Login", use_container_width=True)
 
-            if login_btn:
-                user = authenticate_user(email, password)
-                if user:
-                    st.session_state.user = user
+            if submitted:
+                users = st.session_state.users
+                if username in users and users[username]["password"] == password:
+                    st.session_state.logged_in = True
+                    st.session_state.current_user = username
                     st.rerun()
                 else:
-                    st.error("Invalid email or password.")
+                    st.error("Invalid username or password.")
 
-    elif auth_mode == "Open New Account":
-        st.subheader("New Customer Registration")
+    # CREATE ACCOUNT TAB
+    with tab2:
+        st.subheader("Open a New Bank Account")
         with st.form("register_form"):
             full_name = st.text_input("Full Name")
-            email = st.text_input("Email Address")
-            phone = st.text_input("Mobile Number")
-            account_type = st.selectbox("Account Type", ["Savings Account", "Current Account"])
-            initial_deposit = st.number_input("Initial Deposit (₹)", min_value=500.0, value=1000.0, step=500.0)
-            password = st.text_input("Create Password", type="password")
-            confirm_pw = st.text_input("Confirm Password", type="password")
-            reg_btn = st.form_submit_button("Create NetBanking Account", use_container_width=True)
+            new_username = st.text_input("Choose a Username")
+            new_password = st.text_input("Choose a Password", type="password")
+            initial_deposit = st.number_input("Initial Deposit (₹)", min_value=500.0, value=1000.0, step=100.0)
+            reg_submitted = st.form_submit_button("Create Account", use_container_width=True)
 
-            if reg_btn:
-                if not all([full_name, email, phone, password]):
-                    st.warning("Please fill in all required fields.")
-                elif password != confirm_pw:
-                    st.error("Passwords do not match.")
-                elif len(password) < 6:
-                    st.warning("Password must be at least 6 characters long.")
+            if reg_submitted:
+                if not full_name or not new_username or not new_password:
+                    st.error("All fields are required.")
+                elif new_username in st.session_state.users:
+                    st.error("Username already exists. Please choose another.")
                 else:
-                    success, result = register_user(full_name, email, phone, account_type, password, initial_deposit)
-                    if success:
-                        st.success(f"Account created successfully! Your Account Number is **{result}**.")
-                        st.info("Switch to the **Login** tab above to access your account.")
+                    acc_no = generate_account_no()
+                    st.session_state.users[new_username] = {
+                        "password": new_password,
+                        "name": full_name,
+                        "account_no": acc_no,
+                        "balance": initial_deposit,
+                        "transactions": []
+                    }
+                    record_transaction(new_username, "Credit", "Account Opening Deposit", initial_deposit)
+                    st.success(f"Account created successfully! Your Account Number is **{acc_no}**. Please log in.")
+
+def banking_dashboard():
+    username = st.session_state.current_user
+    user = st.session_state.users[username]
+
+    # SIDEBAR NAVIGATION
+    with st.sidebar:
+        st.header(f"Hello, {user['name']}")
+        st.write(f"**A/C No:** `{user['account_no']}`")
+        st.divider()
+        menu = st.radio(
+            "Navigation",
+            ["Dashboard & Statement", "Deposit Funds", "Withdraw Funds", "Transfer Funds"]
+        )
+        st.divider()
+        if st.button("Logout", type="primary", use_container_width=True):
+            st.session_state.logged_in = False
+            st.session_state.current_user = None
+            st.rerun()
+
+    # TOP BALANCE METRIC
+    st.title("NetBank Dashboard")
+    st.metric(label="Available Balance", value=f"₹ {user['balance']:,.2f}")
+    st.divider()
+
+    # 1. BANK STATEMENT VIEW
+    if menu == "Dashboard & Statement":
+        st.subheader("📄 Bank Statement")
+        if user["transactions"]:
+            df = pd.DataFrame(user["transactions"])
+            # Display newest transactions first
+            df = df.iloc[::-1].reset_index(drop=True)
+            st.dataframe(df, use_container_width=True, hide_index=True)
+            
+            # Download Statement as CSV
+            csv = df.to_csv(index=False).encode('utf-8')
+            st.download_button(
+                label="Download Statement (CSV)",
+                data=csv,
+                file_name=f"statement_{user['account_no']}.csv",
+                mime="text/csv"
+            )
+        else:
+            st.info("No transactions found.")
+
+    # 2. DEPOSIT FUNDS VIEW
+    elif menu == "Deposit Funds":
+        st.subheader("💰 Deposit Funds")
+        with st.form("deposit_form"):
+            amount = st.number_input("Enter Amount to Deposit (₹)", min_value=1.0, step=100.0)
+            remarks = st.text_input("Remarks (Optional)", value="Cash Deposit")
+            submitted = st.form_submit_button("Deposit Money")
+
+            if submitted:
+                user["balance"] += amount
+                record_transaction(username, "Credit", remarks, amount)
+                st.success(f"₹ {amount:,.2f} deposited successfully!")
+                st.rerun()
+
+    # 3. WITHDRAW FUNDS VIEW
+    elif menu == "Withdraw Funds":
+        st.subheader("🏧 Withdraw Funds")
+        with st.form("withdraw_form"):
+            amount = st.number_input("Enter Amount to Withdraw (₹)", min_value=1.0, step=100.0)
+            remarks = st.text_input("Remarks (Optional)", value="ATM / Self Withdrawal")
+            submitted = st.form_submit_button("Withdraw Money")
+
+            if submitted:
+                if amount > user["balance"]:
+                    st.error("Insufficient balance for this withdrawal.")
+                else:
+                    user["balance"] -= amount
+                    record_transaction(username, "Debit", remarks, amount)
+                    st.success(f"₹ {amount:,.2f} withdrawn successfully!")
+                    st.rerun()
+
+    # 4. TRANSFER FUNDS VIEW
+    elif menu == "Transfer Funds":
+        st.subheader("💸 Transfer Funds")
+        with st.form("transfer_form"):
+            target_acc = st.text_input("Recipient Account Number")
+            amount = st.number_input("Amount to Transfer (₹)", min_value=1.0, step=100.0)
+            remarks = st.text_input("Remarks", value="Fund Transfer")
+            submitted = st.form_submit_button("Send Money")
+
+            if submitted:
+                if target_acc == user["account_no"]:
+                    st.error("You cannot transfer funds to your own account.")
+                elif amount > user["balance"]:
+                    st.error("Insufficient balance.")
+                else:
+                    # Find recipient by account number
+                    recipient_username = None
+                    for u_name, u_data in st.session_state.users.items():
+                        if u_data["account_no"] == target_acc:
+                            recipient_username = u_name
+                            break
+
+                    if recipient_username:
+                        # Deduct from sender
+                        user["balance"] -= amount
+                        record_transaction(username, "Debit", f"Transfer to {target_acc} ({remarks})", amount)
+
+                        # Credit to receiver
+                        recipient = st.session_state.users[recipient_username]
+                        recipient["balance"] += amount
+                        record_transaction(recipient_username, "Credit", f"Received from {user['account_no']} ({remarks})", amount)
+
+                        st.success(f"Successfully transferred ₹ {amount:,.2f} to {recipient['name']} ({target_acc})!")
+                        st.rerun()
                     else:
-                        st.error(result)
+                        st.error("Recipient account number not found.")
+
+# --- MAIN APP ROUTER ---
+if st.session_state.logged_in:
+    banking_dashboard()
+else:
+    auth_screen()
