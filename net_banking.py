@@ -4,7 +4,7 @@ import random
 from datetime import datetime
 
 # --- PAGE CONFIGURATION ---
-st.set_page_config(page_title="Multi-Bank Net Banking Portal", page_icon="🏦", layout="wide")
+st.set_page_config(page_title="Shubham-Bank Net Banking Portal", page_icon="🏦", layout="wide")
 
 # --- SUPPORTED BANKS (Including Local Tripura & National Banks) ---
 SUPPORTED_BANKS = [
@@ -94,7 +94,7 @@ def record_transaction(username, tx_type, details, amount_str, new_balance):
 
 # --- AUTHENTICATION VIEWS (LOGIN & CREATE ACCOUNT) ---
 def auth_page():
-    st.title("🏦 Unified Net Banking Portal")
+    st.title("🏦 Shubham Bank Net Banking Portal")
     st.markdown("Access **SBI, HDFC, Tripura Gramin Bank, PNB**, and more from one secure dashboard.")
 
     tab1, tab2 = st.tabs(["🔐 Login to Account", "📝 Open New Bank Account"])
