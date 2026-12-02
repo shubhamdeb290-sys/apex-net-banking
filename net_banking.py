@@ -4,7 +4,7 @@ from datetime import datetime
 import random
 
 # --- PAGE CONFIGURATION ---
-st.set_page_config(page_title="NetBank Portal", page_icon="🏦", layout="centered")
+st.set_page_config(page_title="Shubham Bank NetBanking  Portal", page_icon="🏦", layout="centered")
 
 # --- INITIALIZE SESSION STATE (IN-MEMORY DATABASE) ---
 if 'users' not in st.session_state:
@@ -46,7 +46,7 @@ def generate_account_no():
 
 # --- VIEWS ---
 def auth_screen():
-    st.title("🏦 Welcome to NetBank")
+    st.title("🏦 Welcome to SHUBHAM BANK ")
     tab1, tab2 = st.tabs(["Login", "Create New Account"])
 
     # LOGIN TAB
