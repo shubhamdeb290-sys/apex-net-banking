@@ -116,7 +116,7 @@ if st.session_state.user:
     # Tab 1: Transfer
     with tab1:
         with st.form("transfer_form"):
-            recipient_acc = st.text_input("Recipient Account Number (e.g., NB12345678)")
+            recipient_acc = st.text_input("Recipient Account Number ")
             amount = st.number_input("Amount (₹)", min_value=1.0, step=100.0)
             remarks = st.text_input("Remarks (Optional)", value="Fund Transfer")
             submit_tx = st.form_submit_button("Send Money")
