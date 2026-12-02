@@ -177,7 +177,7 @@ def banking_dashboard():
             amount = st.number_input("Amount to Transfer (₹)", min_value=1.0, step=100.0)
             remarks = st.text_input("Remarks", value="Fund Transfer")
             submitted = st.form_submit_button("Send Money")
-
+             st.success(f"₹ {amount:,.2f} transfered successfully!")
             if submitted:
                 if target_acc == user["account_no"]:
                     st.error("You cannot transfer funds to your own account.")
